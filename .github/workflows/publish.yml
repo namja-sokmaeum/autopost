@@ -3,7 +3,7 @@ name: 인스타 자동 업로드
 on:
   schedule:
     # 매일 밤 9시 (한국 시간) = UTC 12:00
-    - cron: "0 12 * * *"
+        - cron: "47 11 * * *"
   workflow_dispatch:
     inputs:
       mode:
