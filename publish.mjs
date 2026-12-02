@@ -1,21 +1,25 @@
 // @namja_sokmaeum 자동 업로드 스크립트
-// posts.json에서 아직 안 올린 게시물 1개를 골라 인스타그램에 캐러셀로 올린다.
+// posts.json(대기열) 맨 앞 게시물을 인스타그램에 캐러셀로 올리고,
+// 올린 뒤에는 대기열에서 빼고 이미지도 지운다. (다음 게시물은 generate.py가 채움)
 //
 // 필요한 환경변수
 //   IG_TOKEN        Meta 개발자 화면에서 받은 액세스 토큰
 //   IG_USER_ID      (선택) 인스타 계정 ID. 비우면 토큰으로 자동 확인
 //   IMAGE_BASE_URL  out/ 폴더 이미지가 공개된 주소 (끝에 / 없이)
-//   MODE            check   = 토큰·계정 연결 확인만
-//                   dry_run = 올릴 게시물만 확인
-//                   publish = 실제 업로드 (기본값)
+//   MODE            check       = 토큰·계정 연결 확인만
+//                   dry_run     = 올릴 게시물만 확인
+//                   publish     = 실제 업로드 (기본값). 마지막 업로드 후 18시간이 안 지났으면 건너뜀
+//                   publish_now = 시간 제한 없이 바로 업로드 (직접 올리고 싶을 때)
 //
 // 실행: node publish.mjs
 
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, unlink } from "node:fs/promises";
 
 const HOSTS = ["https://graph.instagram.com/v26.0", "https://graph.facebook.com/v26.0"];
 const { IG_TOKEN, IMAGE_BASE_URL } = process.env;
 const MODE = process.env.MODE || "publish";
+// 외부 예약(밤 9시)과 GitHub 예약(백업)이 둘 다 돌아도 하루에 한 번만 올리기 위한 간격
+const MIN_GAP_HOURS = 18;
 let API = HOSTS[0];
 let IG_USER_ID = process.env.IG_USER_ID;
 
@@ -87,9 +91,18 @@ async function main() {
   const published = JSON.parse(await readFile("published.json", "utf8"));
   const done = new Set(published.map((p) => p.id));
 
-  const post = posts.find((p) => !done.has(p.id));
+  const last = published.at(-1);
+  const hoursSince = last ? (Date.now() - new Date(last.at).getTime()) / 3600e3 : Infinity;
+  if (MODE === "publish" && hoursSince < MIN_GAP_HOURS) {
+    console.log(`마지막 업로드(${last.id}) 후 ${hoursSince.toFixed(1)}시간밖에 안 지나서 건너뜀 (하루 1개)`);
+    return;
+  }
+
+  const queue = posts.filter((p) => !done.has(p.id));
+  console.log(`대기 중인 게시물 ${queue.length}개: ${queue.map((p) => p.id).join(", ") || "없음"}`);
+  const post = queue[0];
   if (!post) {
-    console.log("올릴 게시물이 없어요. posts.json에 새 게시물을 추가하세요.");
+    console.log("올릴 게시물이 없어요. 다음 단계에서 새 게시물을 만들어요.");
     return;
   }
 
@@ -138,8 +151,25 @@ async function main() {
   const { id: mediaId } = await api("POST", `/${IG_USER_ID}/media_publish`, { creation_id: creationId });
   console.log(`업로드 완료! media id: ${mediaId}`);
 
-  published.push({ id: post.id, mediaId, at: new Date().toISOString() });
+  // 올린 기록 남기기 (제목은 다음 주제가 겹치지 않게 확인할 때 씀)
+  const title = post.slides[0].title.replace(/[\[\]]/g, "").replace(/\n/g, " ");
+  published.push({
+    id: post.id,
+    title,
+    ...(post.topic ? { topic: post.topic } : {}), // 다음 주제가 겹치는지 확인할 때 씀
+    ...(post.event ? { event: post.event } : {}), // 같은 이벤트 게시물을 또 만들지 않게
+    mediaId,
+    at: new Date().toISOString(),
+  });
   await writeFile("published.json", JSON.stringify(published, null, 2) + "\n");
+
+  // 대기열에서 빼고, 이미 올린 이미지는 지우기
+  const rest = queue.slice(1);
+  await writeFile("posts.json", JSON.stringify(rest, null, 2) + "\n");
+  for (let i = 1; i <= post.slides.length; i++) {
+    await unlink(`out/${post.id}_${String(i).padStart(2, "0")}.jpg`).catch(() => {});
+  }
+  console.log(`대기열에서 제거하고 이미지 ${post.slides.length}장 삭제. 남은 게시물 ${rest.length}개`);
 }
 
 main().catch((e) => {

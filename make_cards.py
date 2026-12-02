@@ -26,6 +26,8 @@ KR = 1  # Noto CJK 컬렉션의 한국어 인덱스
 def font(weight, size):
     name = {"black": "NotoSansCJK-Black.ttc", "bold": "NotoSansCJK-Bold.ttc",
             "regular": "NotoSansCJK-Regular.ttc"}[weight]
+    if not Path(FONT_DIR + name).exists() and weight == "black":
+        name = "NotoSansCJK-Bold.ttc"  # Black 글꼴이 없는 환경에서는 Bold로 대신
     return ImageFont.truetype(FONT_DIR + name, size, index=KR)
 
 

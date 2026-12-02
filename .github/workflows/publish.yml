@@ -1,42 +1,77 @@
 name: 인스타 자동 업로드
 
 on:
+  # 정시 실행은 cron-job.org가 매일 밤 9시에 workflow_dispatch(mode=publish)로 호출 (README 참고)
+  # 아래 GitHub 예약 실행은 백업. 몇 시간씩 늦거나 빠질 수 있어서 백업으로만 씀.
+  # 하루에 두 번 올라가지 않게 publish.mjs가 마지막 업로드 후 18시간 안이면 건너뜀
   schedule:
-    # 매일 밤 9시 (한국 시간) = UTC 12:00
-        - cron: "47 11 * * *"
+    - cron: "17 14 * * *" # 한국 시간 밤 11시 17분
   workflow_dispatch:
     inputs:
       mode:
-        description: "check = 연결 확인 / dry_run = 올릴 게시물 확인 / publish = 실제 업로드"
+        description: "check = 연결 확인 / dry_run = 다음 게시물 확인 / publish = 하루 1개 업로드 + 다음 게시물 채우기 / publish_now = 시간 제한 없이 바로 업로드 / generate = 새 게시물 1개 만들기 / render = posts.json 고친 뒤 이미지 다시 만들기"
         type: choice
-        options: [check, dry_run, publish]
+        options: [check, dry_run, publish, publish_now, generate, render]
         default: check
 
 permissions:
   contents: write
 
+# 예약 실행과 수동 실행이 겹쳐서 같은 게시물이 두 번 올라가지 않게
+concurrency:
+  group: autopost
+  cancel-in-progress: false
+
+env:
+  MODE: ${{ github.event.inputs.mode || 'publish' }}
+  IMAGE_BASE_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/out
+
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
 
       - name: 업로드
+        if: env.MODE == 'check' || env.MODE == 'dry_run' || startsWith(env.MODE, 'publish')
         env:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
-          IMAGE_BASE_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/out
-          MODE: ${{ github.event.inputs.mode || 'publish' }}
         run: node publish.mjs
 
-      - name: 올린 기록 저장
+      - name: 다음 게시물이 필요한지 확인
+        id: plan
+        if: startsWith(env.MODE, 'publish') || env.MODE == 'generate' || env.MODE == 'render'
+        env:
+          QUEUE_MIN: ${{ vars.QUEUE_MIN }}
+        run: python3 generate.py --plan
+
+      - name: 글꼴 설치
+        if: steps.plan.outputs.need == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk fonts-noto-cjk-extra python3-pil
+
+      - name: 다음 게시물 만들기
+        if: steps.plan.outputs.need == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          QUEUE_MIN: ${{ vars.QUEUE_MIN }}
+        run: /usr/bin/python3 generate.py
+
+      # 업로드는 됐는데 생성이 실패해도 올린 기록은 꼭 남겨야 다음 날 같은 걸 또 안 올림
+      - name: 기록 저장
+        if: always() && (startsWith(env.MODE, 'publish') || env.MODE == 'generate' || env.MODE == 'render')
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add published.json
-          git diff --cached --quiet || git commit -m "업로드 기록: $(date +%F)"
+          git add -A out posts.json published.json events.json
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -m "자동 업로드: $(TZ=Asia/Seoul date +%F)"
+          git pull --rebase
           git push
