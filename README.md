@@ -108,6 +108,13 @@ GitHub 예약 실행은 몇 시간씩 늦거나 아예 빠지는 날이 있어�
 
 **토큰 만료일**: 인스타 로그인 방식 장기 토큰은 60일짜리예요. 발급받은 날 + 60일을 `IG_TOKEN_EXPIRES` 변수에 넣고, 토큰을 새로 받을 때마다 같이 바꿔주세요.
 
+**토큰 갱신** (만료 경고가 오면, 만료되기 전에)
+```bash
+curl "https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=(현재 토큰)"
+```
+응답의 `access_token`을 `IG_TOKEN` 시크릿에 넣고, `IG_TOKEN_EXPIRES`를 오늘 + 60일로 바꾼 뒤 `check`로 확인.
+이미 만료됐으면 갱신이 안 되니 Meta 앱 대시보드 → Instagram → API setup with Instagram business login에서 새로 발급.
+
 **테스트**: Actions에서 `check` 모드로 실행하면 테스트 메시지와 토큰 남은 기간이 와요.
 
 ## 실패 메일
