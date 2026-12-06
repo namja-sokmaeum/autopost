@@ -408,6 +408,13 @@ def summary(posts):
         f.write("\n".join(lines) + "\n")
 
 
+def note_made(posts):
+    """알림(notify.py)용: 이번 실행에서 만든 게시물 id. 실행마다 비워지는 RUNNER_TEMP에 남긴다."""
+    temp = os.environ.get("RUNNER_TEMP")
+    if temp and posts:
+        Path(temp, "notify_made.json").write_text(json.dumps([p["id"] for p in posts]))
+
+
 def need(queue):
     if MODE in ("generate", "render"):
         return True
@@ -442,6 +449,7 @@ def main():
         queue.append(post)
         save(QUEUE, queue)  # 하나 만들 때마다 저장 (중간에 실패해도 앞의 건 남게)
         made.append(post)
+        note_made(made)
     cleanup(queue)
     summary(made)
     print(f"대기 중인 게시물 {len(queue)}개")

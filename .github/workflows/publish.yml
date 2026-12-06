@@ -75,3 +75,15 @@ jobs:
           git commit -m "자동 업로드: $(TZ=Asia/Seoul date +%F)"
           git pull --rebase
           git push
+
+      # 업로드 완료 / 새 게시물 미리보기 / 실패 / 토큰 만료 임박을 휴대폰으로 (README '알림 설정')
+      # 기록 저장(push) 뒤에 둬야 새 게시물 이미지 주소가 열림. 알림이 실패해도 워크플로는 실패로 안 만듦
+      - name: 알림
+        if: ${{ !cancelled() }}
+        env:
+          JOB_STATUS: ${{ job.status }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          IG_TOKEN_EXPIRES: ${{ vars.IG_TOKEN_EXPIRES }}
+        run: python3 notify.py

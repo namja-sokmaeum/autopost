@@ -14,6 +14,7 @@
 // 실행: node publish.mjs
 
 import { readFile, writeFile, unlink } from "node:fs/promises";
+import { join } from "node:path";
 
 const HOSTS = ["https://graph.instagram.com/v26.0", "https://graph.facebook.com/v26.0"];
 const { IG_TOKEN, IMAGE_BASE_URL } = process.env;
@@ -162,6 +163,20 @@ async function main() {
     at: new Date().toISOString(),
   });
   await writeFile("published.json", JSON.stringify(published, null, 2) + "\n");
+
+  // 알림(notify.py)용: 이번 실행에서 올린 게시물. 링크 조회가 실패해도 업로드는 이미 끝났으니 무시
+  if (process.env.RUNNER_TEMP) {
+    let permalink = "";
+    try {
+      ({ permalink = "" } = await api("GET", `/${mediaId}`, { fields: "permalink" }));
+    } catch (e) {
+      console.log("게시물 링크 조회 실패 (무시):", e.message);
+    }
+    await writeFile(
+      join(process.env.RUNNER_TEMP, "notify_uploaded.json"),
+      JSON.stringify({ id: post.id, title, mediaId, permalink })
+    );
+  }
 
   // 대기열에서 빼고, 이미 올린 이미지는 지우기
   const rest = queue.slice(1);

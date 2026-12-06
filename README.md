@@ -19,6 +19,8 @@ posts.json       올라갈 순서대로 쌓인 대기열 (자동 갱신)
 published.json   이미 올린 게시물 기록 (자동 갱신, 주제 중복 확인에 사용)
 examples.json    Claude가 말투를 따라 할 예시 게시물 (직접 고쳐도 됨)
 events.json      기념일 달력과 만들어 달라고 할 주제 목록 (직접 고쳐도 됨)
+notify.py        업로드 완료·새 게시물·실패·토큰 만료 임박을 디스코드/텔레그램으로 알림
+IMPROVEMENTS.md  보완 계획
 .github/workflows/publish.yml   매일 실행 스케줄
 ```
 
@@ -31,6 +33,9 @@ events.json      기념일 달력과 만들어 달라고 할 주제 목록 (직�
 | Variable | `CLAUDE_MODEL` | (선택) 글 쓰는 모델, 기본값 `claude-sonnet-5-5` |
 | Variable | `DEDUP_MODEL` | (선택) 중복 판정 모델, 기본값 `claude-haiku-5-5` |
 | Variable | `QUEUE_MIN` | (선택) 미리 만들어 둘 게시물 수, 기본값 2 |
+| Secret | `DISCORD_WEBHOOK_URL` | (선택) 디스코드 알림. 아래 '알림 설정' 참고 |
+| Secret | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | (선택) 텔레그램 알림. 디스코드 대신 쓸 때 |
+| Variable | `IG_TOKEN_EXPIRES` | (선택) 인스타 토큰 만료일 `YYYY-MM-DD`. 7일 전부터 알림에 경고 |
 
 토큰·키는 채팅이나 코드에 붙여넣지 말고 Secrets에만 저장하세요.
 
@@ -85,8 +90,28 @@ GitHub 예약 실행은 몇 시간씩 늦거나 아예 빠지는 날이 있어�
    - 실패 시 알림 켜기
 3. **테스트**: cron-job.org에서 테스트 실행 → GitHub Actions에 새 실행이 생기면 성공 (응답 코드 204)
 
-## 실패 알림
-예약 실행이 실패하면 GitHub이 메일을 보내요. 메일이 안 오면
+## 알림 설정 (휴대폰으로 받기)
+매 실행 끝에 `notify.py`가 이번에 일어난 일을 보내요. 디스코드나 텔레그램 중 **하나만** 설정하면 돼요.
+- ✅ 업로드 완료: 제목, 인스타 링크, 남은 대기열 (매일 오던 이 메시지가 안 오면 뭔가 멈춘 것)
+- 🆕 새 게시물 생성: 올라갈 날짜, 캡션, 카드 이미지, `posts.json` 수정 링크 → 여기서 바로 거부권 행사
+- ❌ 실패: 모드, 그날 업로드 여부, 실행 로그 링크
+- ⚠️ 토큰 만료 7일 전부터 위 메시지에 경고가 붙음 (`IG_TOKEN_EXPIRES` 변수 필요)
+
+**디스코드** (가장 간단)
+1. 나만 있는 서버를 하나 만들고, 채널 설정 → 연동 → 웹후크 → 새 웹후크 → 웹후크 URL 복사
+2. 저장소 Secrets에 `DISCORD_WEBHOOK_URL`로 저장
+3. 휴대폰 디스코드 앱에서 그 채널 알림을 '모든 메시지'로
+
+**텔레그램**
+1. 텔레그램에서 @BotFather → `/newbot` → 받은 토큰을 `TELEGRAM_BOT_TOKEN`으로 저장
+2. 만든 봇에게 아무 메시지나 보낸 뒤 `https://api.telegram.org/bot(토큰)/getUpdates`를 열어 `chat.id` 숫자를 `TELEGRAM_CHAT_ID`로 저장
+
+**토큰 만료일**: 인스타 로그인 방식 장기 토큰은 60일짜리예요. 발급받은 날 + 60일을 `IG_TOKEN_EXPIRES` 변수에 넣고, 토큰을 새로 받을 때마다 같이 바꿔주세요.
+
+**테스트**: Actions에서 `check` 모드로 실행하면 테스트 메시지와 토큰 남은 기간이 와요.
+
+## 실패 메일
+예약 실행이 실패하면 GitHub도 메일을 보내요. 메일이 안 오면
 GitHub 오른쪽 위 프로필 → Settings → Notifications → Actions에서 실패 알림이 켜져 있는지 확인하세요.
 
 ## 로컬에서 작업할 때
